@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Antojo al vuelo · Prototipo AA2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#e8f5ef;--fg:#3a2218;--card:#fff;--ac:#d6336c;--acfg:#fff;--mut:#6b5348;--ln:#c9e3d8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#241811;--fg:#f8e9df;--card:#33231a;--ac:#ff7aa5;--acfg:#2a0f1a;--mut:#c4a898;--ln:#4a3428;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#241811;--fg:#f8e9df;--card:#33231a;--ac:#ff7aa5;--acfg:#2a0f1a;--mut:#c4a898;--ln:#4a3428;color-scheme:dark}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:"Fredoka",system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:12px 12px 20px}
+h1{font-size:1.5rem;margin:4px 0 0;font-weight:700;text-align:center}
+.sub{margin:2px 0 10px;color:var(--mut);font-size:.9rem;text-align:center;max-width:42ch}
+.stage{position:relative;width:100%;max-width:min(360px,calc((100dvh - 210px)*.5625));min-width:250px;border-radius:22px;overflow:hidden;border:3px solid var(--fg);background:#ffe9ee}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+#ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:18px;background:rgba(58,34,24,.82);color:#fff}
+#ov[hidden]{display:none}
+#ov h2{margin:0 0 4px;font-size:1.7rem}
+#ov p{margin:4px 0;font-size:.95rem;line-height:1.35}
+#ov ul{list-style:none;padding:0;margin:8px 0;text-align:left;font-size:.92rem;line-height:1.6}
+.big{font-size:3rem!important;font-weight:700;margin:0!important;color:#ffd86b}
+.coupon{border:2px dashed #ffd86b;border-radius:12px;padding:8px 14px;margin:8px 0;font-weight:600;letter-spacing:.04em}
+.coupon small{display:block;font-weight:400;letter-spacing:0;opacity:.8;font-size:.75rem}
+button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:10px 20px;margin:4px;background:var(--ac);color:var(--acfg);cursor:pointer}
+button.sec{background:transparent;color:inherit;border:2px solid currentColor}
+button:focus-visible{outline:3px solid #ffd86b;outline-offset:2px}
+.ctrl{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.ctrl button{background:var(--card);color:var(--fg);border:2px solid var(--fg);touch-action:none;user-select:none}
+.hint{max-width:46ch;color:var(--mut);font-size:.82rem;text-align:center;margin:8px 0 0;line-height:1.4}
+#msg{min-height:1.1em;font-size:.78rem;opacity:.9}
+</style></head>
+<body>
+<h1>Antojo al vuelo</h1>
+<div class="stage"><canvas id="cv" aria-label="Juego Antojo al vuelo"></canvas><div id="ov"></div></div>
+<div class="ctrl">
+  <button id="pause" type="button">Pausa</button>
+  <button id="mouth" type="button">😮 Abrir la boca (mantén)</button>
+</div>
+<script>
+const cv=document.getElementById("cv"),cx=cv.getContext("2d"),ov=document.getElementById("ov"),W=360,H=640;
+cv.width=W;cv.height=H;
+const DUR=30,COMBO=24,TRAY_Y=H-170;
+let st="intro",t=0,cd=3,score=0,items=[],pops=[],spawn=0,trayX=W/2,tx=W/2,mouth=false,paused=false,caught=0,missed=0,last=0,keys={},best=0;
+try{best=+localStorage.getItem("aav_best")||0}catch(e){}
+const TYPES=[{k:"bean",v:1,w:40},{k:"🍰",v:3,w:20},{k:"☕",v:2,w:25},{k:"☕",v:-3,w:15,bad:1}];
+let ac;
+function beep(f,d,ty){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type=ty||"sine";o.frequency.value=f;g.gain.value=.06;o.connect(g);g.connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+(d||.09));o.stop(ac.currentTime+(d||.09))}catch(e){}}
+function setOv(h){ov.innerHTML=h;ov.hidden=false}
+function intro(){st="intro";setOv(`<h2>Antojo al vuelo</h2><p>Tu cabeza es la bandeja. Atrapa los antojos de Sweet &amp; Coffee.</p>
+<ul><li>🫘 Granos de café: +1</li><li>☕ Cafés: +2 &nbsp; 🍰 Postres: +3</li><li>🚫 Tazas rotas (☕ tachado): −3, ¡esquívalas!</li><li>🌟 Últimos 6 s: ítems dorados valen doble y la boca abierta da bonus</li></ul>
+<button id="play" type="button">Jugar</button>`)}
+function start(){score=0;items=[];pops=[];caught=0;missed=0;t=0;cd=3;spawn=0;paused=false;st="count";ov.hidden=true}
+function pick(){let r=Math.random()*100;for(const y of TYPES){if((r-=y.w)<0)return y}return TYPES[0]}
+function spawnItem(){const y=pick(),combo=t>=COMBO;items.push({x:30+Math.random()*(W-60),y:-30,ty:y,gold:combo&&!y.bad&&Math.random()<.5,sp:(150+t*8)*(.9+Math.random()*.3)})}
+function pop(x,y,s,c){pops.push({x,y,s,c,l:.8})}
+function end(){st="end";const b=score>=45?"🏆 Maestro del antojo":score>=25?"🥇 Barista al vuelo":"🥈 Aprendiz de barista";
+const rec=score>best;if(rec){best=score;try{localStorage.setItem("aav_best",best)}catch(e){}}
+const code="ANTOJO-"+Math.random().toString(36).slice(2,6).toUpperCase();
+beep(660,.12);setTimeout(()=>beep(880,.18),130);
+setOv(`<h2>¡Combo completado!</h2><p class="big">${score}</p><p>puntos${rec?" · ¡nuevo récord!":" · récord "+best}</p><p>${b}</p>
+<div class="coupon">Cupón: ${code}<small>Cupón simulado en el prototipo</small></div><p>Atrapaste ${caught} antojos y perdiste ${missed}.</p>
+<div><button id="again" type="button">Jugar de nuevo</button><button id="share" type="button" class="sec">Compartir</button></div><p id="msg"></p>`)}
+function share(){const m=document.getElementById("msg"),tx="Hice "+score+" puntos en #AntojoAlVuelo de Sweet & Coffee ☕ ¿Puedes superarme?";
+try{navigator.clipboard.writeText(tx).then(()=>m.textContent="Texto copiado: "+tx,()=>m.textContent=tx)}catch(e){m.textContent=tx}}
+ov.addEventListener("click",e=>{const i=e.target.id;if(i==="play"||i==="again")start();else if(i==="share")share()});
+function setX(c){const r=cv.getBoundingClientRect();tx=Math.max(30,Math.min(W-30,(c-r.left)/r.width*W))}
+cv.addEventListener("pointermove",e=>setX(e.clientX));
+cv.addEventListener("pointerdown",e=>setX(e.clientX));
+addEventListener("keydown",e=>{if(e.key==="ArrowLeft")keys.l=1;if(e.key==="ArrowRight")keys.r=1;if(e.code==="Space"){mouth=true;e.preventDefault()}});
+addEventListener("keyup",e=>{if(e.key==="ArrowLeft")keys.l=0;if(e.key==="ArrowRight")keys.r=0;if(e.code==="Space")mouth=false});
+const mb=document.getElementById("mouth");
+mb.addEventListener("pointerdown",e=>{mouth=true;e.preventDefault()});
+["pointerup","pointerleave","pointercancel"].forEach(n=>mb.addEventListener(n,()=>mouth=false));
+document.getElementById("pause").addEventListener("click",e=>{if(st==="play"){paused=!paused;e.target.textContent=paused?"Seguir":"Pausa"}});
+function update(dt){
+ tx+=((keys.r?1:0)-(keys.l?1:0))*320*dt;tx=Math.max(30,Math.min(W-30,tx));
+ trayX+=(tx-trayX)*Math.min(1,dt*14);
+ if(st==="count"){const p=Math.ceil(cd);cd-=dt;if(Math.ceil(cd)!==p&&cd>0)beep(440,.08);if(cd<=0){st="play";beep(740,.15)}return}
+ if(st!=="play"||paused)return;
+ t+=dt;if(t>=DUR){end();return}
+ spawn-=dt;if(spawn<=0){spawnItem();spawn=Math.max(.3,.75-t*.015)}
+ const combo=t>=COMBO,half=(mouth&&combo)?72:46;
+ for(let i=items.length-1;i>=0;i--){const it=items[i];it.y+=it.sp*dt;
+  if(it.y>TRAY_Y-14&&it.y<TRAY_Y+16&&Math.abs(it.x-trayX)<half+12){
+   let v=it.ty.v*(it.gold?2:1);if(v>0&&mouth&&combo)v+=1;
+   score=Math.max(0,score+v);items.splice(i,1);
+   if(it.ty.bad){pop(it.x,it.y,"−3","#ff4d6d");beep(150,.18,"sawtooth")}else{caught++;pop(it.x,it.y,"+"+v,it.gold?"#ffb400":"#2a9d6f");beep(it.gold?990:600+v*60,.08)}
+  }else if(it.y>H+20){if(!it.ty.bad)missed++;items.splice(i,1)}}
+ for(let i=pops.length-1;i>=0;i--){pops[i].l-=dt;pops[i].y-=40*dt;if(pops[i].l<=0)pops.splice(i,1)}
+}
+function bean(x,y){cx.save();cx.translate(x,y);cx.rotate(.6);cx.fillStyle="#5a3319";cx.beginPath();cx.ellipse(0,0,11,16,0,0,7);cx.fill();cx.strokeStyle="#f3d9bd";cx.lineWidth=2;cx.beginPath();cx.moveTo(0,-14);cx.quadraticCurveTo(7,0,0,14);cx.stroke();cx.restore()}
+function drawItem(it){cx.save();if(it.gold){cx.shadowColor="#ffc83d";cx.shadowBlur=18}
+ if(it.ty.k==="bean")bean(it.x,it.y);else{cx.font="32px serif";cx.textAlign="center";cx.textBaseline="middle";cx.fillText(it.ty.k,it.x,it.y)}
+ if(it.ty.bad){cx.shadowBlur=0;cx.strokeStyle="#e5173f";cx.lineWidth=4;cx.beginPath();cx.arc(it.x,it.y,20,0,7);cx.moveTo(it.x-14,it.y-14);cx.lineTo(it.x+14,it.y+14);cx.stroke()}
+ if(it.gold){cx.shadowBlur=0;cx.strokeStyle="#ffc83d";cx.lineWidth=3;cx.beginPath();cx.arc(it.x,it.y,21,0,7);cx.stroke()}
+ cx.restore()}
+function draw(){
+ const g=cx.createLinearGradient(0,0,0,H);g.addColorStop(0,"#ffe9ee");g.addColorStop(1,"#cfeee1");cx.fillStyle=g;cx.fillRect(0,0,W,H);
+ cx.fillStyle="#b98a66";cx.fillRect(0,H-46,W,46);cx.fillStyle="#9c6f4d";cx.fillRect(0,H-46,W,6);
+ items.forEach(drawItem);
+ const combo=st==="play"&&t>=COMBO,half=(mouth&&combo)?72:46,fy=H-98;
+ cx.fillStyle="#d9a77c";cx.beginPath();cx.arc(trayX,fy,32,0,7);cx.fill();
+ cx.fillStyle="#3a2218";cx.beginPath();cx.arc(trayX-11,fy-6,3.5,0,7);cx.arc(trayX+11,fy-6,3.5,0,7);cx.fill();
+ if(mouth){cx.beginPath();cx.ellipse(trayX,fy+12,10,13,0,0,7);cx.fillStyle="#7a1f2e";cx.fill()}else{cx.strokeStyle="#3a2218";cx.lineWidth=3;cx.beginPath();cx.arc(trayX,fy+6,10,.15*Math.PI,.85*Math.PI);cx.stroke()}
+ cx.save();if(mouth&&combo){cx.shadowColor="#ffc83d";cx.shadowBlur=20}
+ cx.fillStyle="#d6336c";cx.beginPath();cx.roundRect(trayX-half,TRAY_Y,half*2,14,7);cx.fill();
+ cx.fillStyle="#fff";cx.fillRect(trayX-half+8,TRAY_Y+5,half*2-16,3);cx.restore();
+ pops.forEach(p=>{cx.globalAlpha=Math.max(0,p.l);cx.fillStyle=p.c;cx.font="700 22px Fredoka,sans-serif";cx.textAlign="center";cx.fillText(p.s,p.x,p.y);cx.globalAlpha=1});
+ if(st==="play"||st==="count"){cx.fillStyle="#3a2218";cx.font="700 24px Fredoka,sans-serif";cx.textAlign="left";cx.textBaseline="alphabetic";cx.fillText(score+" pts",14,34);
+  cx.textAlign="right";cx.fillText(Math.max(0,Math.ceil(DUR-t))+" s",W-14,34);
+  cx.fillStyle="rgba(58,34,24,.2)";cx.fillRect(14,46,W-28,6);cx.fillStyle=combo?"#ffb400":"#d6336c";cx.fillRect(14,46,(W-28)*Math.min(1,t/DUR),6)}
+ if(combo){cx.fillStyle="#ffb400";cx.font="700 26px Fredoka,sans-serif";cx.textAlign="center";cx.fillText("¡COMBO FINAL x2!",W/2,92+Math.sin(t*10)*3)}
+ if(st==="count"){cx.fillStyle="rgba(58,34,24,.55)";cx.fillRect(0,0,W,H);cx.fillStyle="#fff";cx.font="700 110px Fredoka,sans-serif";cx.textAlign="center";cx.fillText(Math.max(1,Math.ceil(cd)),W/2,H/2);cx.font="600 20px Fredoka,sans-serif";cx.fillText("Mueve la cabeza para atrapar",W/2,H/2+50)}
+ if(paused){cx.fillStyle="rgba(58,34,24,.6)";cx.fillRect(0,0,W,H);cx.fillStyle="#fff";cx.font="700 34px Fredoka,sans-serif";cx.textAlign="center";cx.fillText("Pausa",W/2,H/2)}
+}
+function loop(ts){const dt=Math.min((ts-last)/1000||0,.05);last=ts;update(dt);draw();requestAnimationFrame(loop)}
+intro();requestAnimationFrame(loop);
+</script></body></html>
